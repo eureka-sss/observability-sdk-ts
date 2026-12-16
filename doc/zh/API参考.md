@@ -4,7 +4,7 @@
 
 `ObservabilitySdk.start(config?)` 会读取显式配置和支持的 OpenTelemetry 环境变量，创建 Trace、Metric、Log Provider 并返回 SDK 实例。当前依赖要求 Node.js 22.15 或更高版本。
 
-`sdk.observe()` 返回 `Observability` 门面。`sdk.setEnabled(false)` 会停止 SDK 新建记录，但 Provider 仍可执行 flush。`sdk.flush(timeoutMillis?)` 和 `sdk.forceFlush(timeoutMillis?)` 刷新所有 Provider；当刷新完成且没有新增导出失败时返回 `true`。`sdk.close()` 异步刷新并关闭 Provider，重复调用会返回同一个关闭操作。
+`sdk.observe()` 返回 `Observability` 门面。`sdk.isEnabled()` 返回 SDK 当前是否在新建记录。`sdk.setEnabled(false)` 会停止 SDK 新建记录，但 Provider 仍可执行 flush；传入 `true` 可恢复。`sdk.flush(timeoutMillis?)` 和 `sdk.forceFlush(timeoutMillis?)` 刷新所有 Provider；当刷新完成且没有新增导出失败时返回 `true`。`sdk.close()` 异步刷新并关闭 Provider，重复调用会返回同一个关闭操作。
 
 `sdk.updateExporters(config)` 可在运行时更新 OTLP Endpoint、协议、Header、超时和 TLS 凭据。服务名、Metric 导出间隔以及 Trace/Log 批处理参数必须与当前 Provider 相同。SDK 会先创建新的 Exporter 组，再切换并等待旧 Exporter 上的在途请求完成。
 
@@ -29,13 +29,29 @@
 
 ## 记录信号
 
-`observe.trace(name, kind, attributes?, parent?)` 启动已配置的 Span，并返回 `ObservationSpan`。遇到无效或不支持的 Span 时会返回无效 no-op 句柄并输出不含属性值的告警。`ObservationSpan` 提供 `attributes`、`ok`、`error(error?)`、`makeCurrent(callback)`、`close` 和 `end`。
+`observe.trace(name, kind, attributes?, parent?)` 启动已配置的 Span，并返回 `ObservationSpan`。遇到无效或不支持的 Span 时会返回无效 no-op 句柄并输出不含属性值的告警。`ObservationSpan` 提供以下成员：
+
+| 成员 | 说明 |
+|---|---|
+| `valid`（getter） | Span 是否由有效信号定义创建。 |
+| `context`（getter） | 与该 Span 关联的 OpenTelemetry 上下文。 |
+| `spanContextInfo`（getter） | Span 上下文（trace ID、span ID、trace flags），无效 Span 返回 `undefined`。 |
+| `attributes(attrs)` | 向 Span 追加属性；无效属性会被静默丢弃。 |
+| `ok()` | 将 Span 状态设为 OK。 |
+| `error(error?)` | 记录异常（如有）并将 Span 状态设为 ERROR。 |
+| `makeCurrent(callback)` | 在 OpenTelemetry 上下文中以该 Span 为当前上下文执行同步或异步操作。 |
+| `close()` | 结束 Span；重复调用无效果。 |
+| `end()` | `close()` 的别名。 |
 
 `observe.metric(metricId, value, attributes?)` 记录配置的 Counter 或 Histogram 样本。数值必须有限且非负；整数属性和 Counter 值必须是 JavaScript 安全整数。
 
 `observe.log(name, severity, body, attributes?, { span?, context? }?)` 发送结构化 Log。Severity 可选 `LogSeverity.TRACE`、`DEBUG`、`INFO`、`WARN`、`ERROR` 或 `FATAL`。Span 与显式 OpenTelemetry Context 最多传入一个。
 
+SignalKind 有五个值：INTERNAL、CLIENT、SERVER、PRODUCER 和 CONSUMER。Workflow 和 Agent Span 使用 INTERNAL；A2A Span 使用 CLIENT 或 SERVER；PRODUCER 和 CONSUMER 用于消息队列式集成场景。
+
 支持的信号名称、属性类型、必填字段和 Metric 维度由 `src/config` 中的 YAML 文件定义。导出前会对常见凭据和 URL 查询信息进行脱敏。
+
+BatchConfig 接口接受 maxQueueSize、maxExportBatchSize、scheduleDelayMillis 和 exportTimeoutMillis。OtlpProtocol 类型为 grpc 或 http/protobuf。ResolvedSdkConfig 和 ResolvedBatchConfig 是 SdkConfig.resolve() 返回的解析后形式，所有可选字段已填充、证书数据已加载为 Buffer。
 
 ## Trace 上下文传播
 

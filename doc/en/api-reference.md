@@ -4,7 +4,7 @@
 
 `ObservabilitySdk.start(config?)` resolves explicit options and the supported OpenTelemetry environment variables, creates trace, metric, and log providers, and returns an SDK instance. Node.js 22.15 or later is required by the OpenTelemetry packages used by this release.
 
-`sdk.observe()` returns the `Observability` facade. `sdk.setEnabled(false)` stops new SDK records while leaving providers available for flushing. `sdk.flush(timeoutMillis?)` and `sdk.forceFlush(timeoutMillis?)` flush all providers and return `true` when the flush completed without a new exporter failure. `sdk.close()` asynchronously flushes and shuts down providers; repeated calls return the same shutdown operation.
+`sdk.observe()` returns the `Observability` facade. `sdk.isEnabled()` returns whether new SDK records are being created. `sdk.setEnabled(false)` stops new SDK records while leaving providers available for flushing; pass `true` to resume. `sdk.flush(timeoutMillis?)` and `sdk.forceFlush(timeoutMillis?)` flush all providers and return `true` when the flush completed without a new exporter failure. `sdk.close()` asynchronously flushes and shuts down providers; repeated calls return the same shutdown operation.
 
 `sdk.updateExporters(config)` changes OTLP endpoints, protocol, headers, timeout, and TLS credentials at runtime. The service name, metric export interval, and trace/log batch settings must match the active providers. The replacement exporter set is prepared before switching, and in-flight exports finish before old exporters are shut down.
 
@@ -29,13 +29,29 @@ Supported environment variables are `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTE
 
 ## Record signals
 
-`observe.trace(name, kind, attributes?, parent?)` starts a configured span and returns an `ObservationSpan`. Invalid or unsupported spans produce an invalid no-op handle and a value-free warning. `ObservationSpan` provides `attributes`, `ok`, `error(error?)`, `makeCurrent(callback)`, `close`, and `end`.
+`observe.trace(name, kind, attributes?, parent?)` starts a configured span and returns an `ObservationSpan`. Invalid or unsupported spans produce an invalid no-op handle and a value-free warning. `ObservationSpan` provides:
+
+| Member | Description |
+|---|---|
+| `valid` (getter) | Whether the span was created from a valid signal definition. |
+| `context` (getter) | The OpenTelemetry context associated with this span. |
+| `spanContextInfo` (getter) | The span context (trace ID, span ID, trace flags) or `undefined` for invalid spans. |
+| `attributes(attrs)` | Adds attributes to the span; invalid attributes are silently discarded. |
+| `ok()` | Sets the span status to OK. |
+| `error(error?)` | Records an exception (if provided) and sets the span status to ERROR. |
+| `makeCurrent(callback)` | Runs synchronous or asynchronous work with the span active in OpenTelemetry context. |
+| `close()` | Ends the span; calling more than once has no effect. |
+| `end()` | Alias for `close()`. |
 
 `observe.metric(metricId, value, attributes?)` records a configured counter or histogram sample. Values must be finite and non-negative. Integer attributes and counters must be safe JavaScript integers.
 
 `observe.log(name, severity, body, attributes?, { span?, context? }?)` emits a structured log. The severity can be one of `LogSeverity.TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, or `FATAL`. Pass at most one span or explicit OpenTelemetry context.
 
+`SignalKind` has five values: `INTERNAL`, `CLIENT`, `SERVER`, `PRODUCER`, and `CONSUMER`. Workflow and agent spans use `INTERNAL`; A2A spans use `CLIENT` or `SERVER`; `PRODUCER` and `CONSUMER` are available for message-queue-style integrations.
+
 Signal names, attribute types, requirements, and metric dimensions come from the bundled YAML files in `src/config`. String values are redacted for common credentials and URL query/user information before export.
+
+The `BatchConfig` interface accepts `maxQueueSize`, `maxExportBatchSize`, `scheduleDelayMillis`, and `exportTimeoutMillis`. The `OtlpProtocol` type is `"grpc" | "http/protobuf"`. `ResolvedSdkConfig` and `ResolvedBatchConfig` are the resolved forms returned by `SdkConfig.resolve()`; they carry the same fields with all optionals filled in and raw certificate data loaded as `Buffer`.
 
 ## Trace context propagation
 
